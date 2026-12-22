@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Hospital AR Surgery Game · Simón Grajal</title>
+<meta name="claude:search" content="Educational holographic operating-room game in 3D: drag and drop instruments, place organs with sensor facts, trace an incision line, then reveal the portfolio of Simón Grajal, biomedical engineer. Auto-pilot for recruiters, AR button, touch and mouse controls. Simulation only.">
+<style>
+:root{--bg:#06141f;--tq:#35e0ff;--mint:#7be8d8;--lime:#c6ff3d;--ink:#e8f6fb}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,'Segoe UI',sans-serif;overflow:hidden;overscroll-behavior:none}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.fx{position:fixed;z-index:5}.box{background:rgba(6,20,31,.78);border:1px solid rgba(53,224,255,.5);border-radius:14px;padding:.5em .9em;backdrop-filter:blur(6px)}
+#hud{top:max(10px,env(safe-area-inset-top));left:10px;right:10px;display:flex;gap:8px;justify-content:space-between;align-items:flex-start;pointer-events:none}
+#hud>*{pointer-events:auto}#st{font-weight:700;font-size:1rem;display:flex;gap:.9em;flex-wrap:wrap}#bar{height:7px;background:rgba(255,255,255,.18);border-radius:9px;overflow:hidden;margin-top:.4em}#bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--tq),var(--lime));transition:width .4s}
+.b{min-height:48px;min-width:48px;background:rgba(6,20,31,.85);border:2px solid var(--tq);color:var(--ink);border-radius:99px;padding:.5em 1.1em;font:600 1rem inherit;font-family:inherit;cursor:pointer}.b:hover,.b.on{background:var(--tq);color:#06141f}.b.p{background:var(--lime);border-color:var(--lime);color:#06141f;font-weight:800}
+:focus-visible{outline:3px solid var(--lime);outline-offset:2px}
+#obj{bottom:max(16px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);max-width:min(92vw,560px);text-align:center;font-size:.95rem;pointer-events:none}
+#toast{top:calc(max(10px,env(safe-area-inset-top)) + 84px);left:50%;transform:translateX(-50%);display:none;max-width:90vw;text-align:center;pointer-events:none;font-weight:600}
+.ov{position:fixed;inset:0;z-index:20;display:none;align-items:center;justify-content:center;background:rgba(3,10,16,.8);padding:14px;overflow:auto}.ov.on{display:flex}
+.card{width:100%;max-width:560px;max-height:90vh;overflow:auto;border:1px solid var(--tq);border-radius:18px;background:rgba(8,26,40,.97);padding:1.1em 1.3em;box-shadow:0 0 40px rgba(53,224,255,.25)}
+.card h1,.card h2{margin:.1em 0 .3em;line-height:1.1}.card h2{color:var(--tq)}.card li{margin:.35em 0}.tag{display:inline-block;background:var(--mint);color:#06141f;border-radius:99px;padding:.1em .8em;font-size:.78rem;font-weight:700}.note{font-size:.8rem;opacity:.75}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="3D holographic operating room"></canvas>
+<div id="hud" class="fx"><div class="box"><div id="st"><span>⭐ <b id="pts">0</b></span><span>Lv <b id="lv">1</b>/4</span><span>⏱ <b id="tm">2:00</b></span></div><div id="bar"><i></i></div></div><div style="display:flex;gap:8px"><button class="b" id="bar2" aria-label="Open in augmented reality">📱 AR</button><button class="b" id="bauto" aria-pressed="false">🤖 Auto-pilot</button></div></div>
+<div id="obj" class="fx box" role="status"></div><div id="toast" class="fx box" role="status"></div>
+<div id="intro" class="ov on"><div class="card"><span class="tag">EDUCATIONAL SIMULATION</span><h1>Operating Room · Holographic</h1><p>Drag instruments and organs with your finger or mouse. Pinch / wheel to zoom, two fingers to rotate. Four short levels, then discover my engineering profile.</p><p class="note">Low-poly holograms only: no blood, no real patients, no clinical claims. Not medical advice.</p><p><button class="b p" id="play">▶ Play</button> <button class="b" id="playauto">🤖 Auto-pilot (for recruiters)</button> <button class="b" id="skip">⏭ Go to my profile</button></p></div></div>
+<div id="panel" class="ov" style="z-index:25"><div class="card" role="dialog" aria-modal="true"><div id="pbody"></div><p><button class="b p" id="pok">Continue</button></p></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script>
+/* ===== GLB registry: paste public .glb URLs (https + CORS) in `url`. Empty = low-poly fallback built in code. ===== */
+const MODELS={scalpel:{url:'',size:.6},gloves:{url:'',size:.5},mask:{url:'',size:.45},lamp:{url:'',size:1.6},monitor:{url:'',size:1},instr:{url:'',size:1.2},heart:{url:'',size:.45},lung:{url:'',size:.5},liver:{url:'',size:.6},stomach:{url:'',size:.5},robot:{url:'',size:1.8},ai:{url:'',size:1.5},case:{url:'',size:.9}};
+const $=s=>document.querySelector(s),rm=matchMedia('(prefers-reduced-motion: reduce)').matches,sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const TQ=0x35e0ff,MT=0x7be8d8,BL=0x4aa0ff,WH=0xdff8ff;
+const H=(c,o=.9)=>new THREE.MeshStandardMaterial({color:c,emissive:c,emissiveIntensity:.3,flatShading:true,transparent:true,opacity:o,roughness:.4,metalness:.2});
+const bx=(w,h,d,c,x=0,y=0,z=0)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),H(c));m.position.set(x,y,z);return m},
+cy=(a,b,h,c,x=0,y=0,z=0,n=8)=>{const m=new THREE.Mesh(new THREE.CylinderGeometry(a,b,h,n),H(c));m.position.set(x,y,z);return m},
+sp=(r,c,x=0,y=0,z=0,sx=1,sy=1,sz=1)=>{const m=new THREE.Mesh(new THREE.SphereGeometry(r,9,6),H(c));m.position.set(x,y,z);m.scale.set(sx,sy,sz);return m},
+R=(m,x,y,z)=>(m.rotation.set(x,y,z),m),grp=(...a)=>{const g=new THREE.Group();a.forEach(o=>g.add(o));return g};
+const FB={
+scalpel:()=>grp(bx(.5,.05,.07,MT),R(cy(0,.05,.28,WH,.38,0,0,4),0,0,-Math.PI/2)),
+gloves:()=>grp(bx(.3,.06,.3,BL),...[0,1,2,3].map(k=>bx(.05,.05,.22,BL,-.1+.07*k,0,-.24))),
+mask:()=>grp(sp(.2,MT,0,0,0,1,.55,.5),R(new THREE.Mesh(new THREE.TorusGeometry(.2,.015,5,10),H(WH)),Math.PI/2,0,0)),
+lamp:()=>grp(cy(.25,.3,.08,BL),cy(.04,.04,1.2,WH,0,.6),R(cy(.04,.04,.9,WH,.4,1.2),0,0,Math.PI/2),cy(.1,.4,.25,TQ,.8,1.15)),
+monitor:()=>grp(bx(.9,.55,.05,BL,0,.7,0),cy(.05,.05,.4,WH,0,.3),cy(.25,.25,.04,WH,0,.1),bx(.7,.02,.01,MT,0,.7,.03)),
+instr:()=>grp(bx(1.1,.05,.6,WH,0,.8),bx(.9,.04,.45,TQ,0,.85),...[[-.5,-.25],[.5,-.25],[-.5,.25],[.5,.25]].map(p=>cy(.03,.03,.8,WH,p[0],.4,p[1]))),
+heart:()=>grp(sp(.2,TQ,0,0,0,1,1.1,1),sp(.1,MT,.06,.2),cy(.04,.04,.2,WH,-.05,.2)),
+lung:()=>grp(sp(.17,MT,-.12,0,0,.8,1.4,.8),sp(.17,MT,.12,0,0,.8,1.4,.8)),
+liver:()=>grp(sp(.26,BL,0,0,0,1.4,.6,.8)),
+stomach:()=>grp(R(sp(.2,WH,0,0,0,1.5,.8,.8),0,0,.5)),
+robot:()=>{const a=grp(cy(.35,.45,.2,WH,0,.1),cy(.12,.12,1,BL,0,.7),R(cy(.1,.1,.8,TQ,.35,1.25),0,0,1.2),sp(.14,MT,.7,1.5));return a},
+ai:()=>grp(bx(1.5,.85,.06,BL,0,1,0),bx(1.6,.95,.04,WH,0,1,-.04),cy(.06,.06,.5,WH,0,.4),cy(.3,.3,.05,WH,0,.12),...[0,1,2].map(k=>sp(.05,MT,-.4+.4*k,1.1,.05))),
+case:()=>grp(bx(.8,.5,.25,TQ,0,.35,0),R(new THREE.Mesh(new THREE.TorusGeometry(.14,.025,5,10,Math.PI),H(WH)),0,0,0)),
+};
+const KEEP=new Set();
+async function mk(k){const c=MODELS[k];if(c.url&&THREE.GLTFLoader){try{const gl=await new Promise((ok,no)=>new THREE.GLTFLoader().load(c.url,ok,undefined,no)),o=gl.scene,b=new THREE.Box3().setFromObject(o),s=c.size/Math.max(...b.getSize(new THREE.Vector3()).toArray());o.scale.setScalar(s);const g=new THREE.Group();g.add(o);g.userData.src='glb';return g}catch(e){}}const g=FB[k]();g.userData.src='fallback';return g}
+/* ===== scene ===== */
+const cv=$('#c'),scn=new THREE.Scene();let ren;
+try{ren=new THREE.WebGLRenderer({canvas:cv,antialias:true});ren.setPixelRatio(Math.min(devicePixelRatio,2))}catch(e){document.body.insertAdjacentHTML('beforeend','<div class="ov on"><div class="card"><h2>3D not available</h2><p>This device cannot run WebGL. Try another browser.</p></div></div>')}
+scn.background=new THREE.Color(0x06141f);scn.fog=new THREE.Fog(0x06141f,12,30);
+const cam=new THREE.PerspectiveCamera(55,1,.1,60),room=new THREE.Group();scn.add(room,new THREE.HemisphereLight(0xbfefff,0x103040,1),new THREE.DirectionalLight(0xffffff,.6));
+const fl=new THREE.Mesh(new THREE.CircleGeometry(7,40),new THREE.MeshStandardMaterial({color:0x0a2a3b,roughness:.5,metalness:.3}));fl.rotation.x=-Math.PI/2;room.add(fl);
+const gr=new THREE.GridHelper(14,28,0x35e0ff,0x14506a);gr.position.y=.01;room.add(gr);
+for(let i=0;i<8;i++){const a=i/8*Math.PI*2,w=bx(3,3.6,.1,BL,Math.sin(a)*7,1.8,Math.cos(a)*7);w.material.opacity=.12;w.rotation.y=a;room.add(w)}
+const ring=new THREE.Mesh(new THREE.TorusGeometry(6.5,.04,6,64),new THREE.MeshBasicMaterial({color:TQ}));ring.rotation.x=Math.PI/2;ring.position.y=4;room.add(ring);
+room.add(bx(1.5,.9,3.5,WH,0,.45,0),bx(1.3,.08,3.4,BL,0,1,0));
+const pat=grp(bx(.9,.34,1.4,MT,0,1.25,-.05),sp(.2,MT,0,1.3,-1.05),cy(.12,.1,1,MT,-.22,1.15,1.1,6),cy(.12,.1,1,MT,.22,1.15,1.1,6),cy(.08,.07,.9,MT,-.55,1.25,-.1,6),cy(.08,.07,.9,MT,.55,1.25,-.1,6));
+pat.children.forEach(m=>{if(m.geometry.type=='CylinderGeometry'&&m.position.z>.5||m.position.x!=0&&Math.abs(m.position.x)>.5)m.rotation.x=Math.PI/2});
+pat.children.filter(m=>Math.abs(m.position.x)>.5).forEach(m=>{m.rotation.set(0,0,0);m.rotation.x=Math.PI/2;m.position.set(m.position.x>0?.62:-.62,1.3,-.05)});room.add(pat);
+const lab=(t,c='#35e0ff')=>{const k=document.createElement('canvas');k.width=384;k.height=64;const g=k.getContext('2d');g.fillStyle='rgba(6,20,31,.85)';g.fillRect(0,0,384,64);g.strokeStyle=c;g.lineWidth=3;g.strokeRect(2,2,380,60);g.fillStyle='#e8f6fb';g.font='bold 26px sans-serif';g.textAlign='center';g.fillText(t,192,42);const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(k),depthTest:false}));s.scale.set(1.6,.27,1);s.renderOrder=9;return s};
+/* ===== camera ===== */
+const goal={az:0,el:.62,d:8,tx:0,ty:.8,tz:0},cs={...goal};const cl=(v,a,b)=>Math.max(a,Math.min(b,v));
+function camUp(dt){for(const k in goal)cs[k]+=(goal[k]-cs[k])*Math.min(1,dt*5);cam.position.set(cs.tx+cs.d*Math.sin(cs.az)*Math.cos(cs.el),cs.ty+cs.d*Math.sin(cs.el),cs.tz+cs.d*Math.cos(cs.az)*Math.cos(cs.el));cam.lookAt(cs.tx,cs.ty,cs.tz)}
+const view=(az,el,d,ty=.8)=>Object.assign(goal,{az,el,d,ty});
+/* ===== audio / feedback ===== */
+let ac;const beep=(f,d=.12,t='sine')=>{try{ac=ac||new AudioContext();const o=ac.createOscillator(),g=ac.createGain();o.type=t;o.frequency.value=f;g.gain.value=.08;o.connect(g);g.connect(ac.destination);o.start();g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.stop(ac.currentTime+d)}catch(e){}};
+const good=()=>{beep(660,.12);setTimeout(()=>beep(880,.16),110)},bad=()=>{beep(150,.25,'sawtooth');navigator.vibrate&&navigator.vibrate(120)};
+let tT;const toast=(t,ms=2600)=>{const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(tT);tT=setTimeout(()=>e.style.display='none',ms)};
+/* ===== game state ===== */
+let lvl=0,pts=0,tleft=120,done=0,total=1,paused=true,auto=false,busy=false,items=[],zones=[],pulse=[];
+const prog=()=>{$('#bar i').style.width=done/total*100+'%'};
+const hud=()=>{$('#pts').textContent=pts;$('#lv').textContent=Math.max(1,lvl);const m=Math.max(0,tleft);$('#tm').textContent=lvl==4?'∞':(m/60|0)+':'+String(m%60).padStart(2,'0');prog()};
+const obj=t=>$('#obj').textContent=t;
+function clear(){items.forEach(i=>room.remove(i.g));zones.forEach(z=>{room.remove(z.m);room.remove(z.l)});items=[];zones=[];pulse=[];room.remove(room.getObjectByName('inc'));room.remove(room.getObjectByName('prog'))}
+function addZone(key,x,z,r,text,y=.03){const m=new THREE.Mesh(new THREE.RingGeometry(r-.07,r,32),new THREE.MeshBasicMaterial({color:TQ,transparent:true,opacity:.9,side:2}));m.rotation.x=-Math.PI/2;m.position.set(x,y,z);const l=lab(text);l.position.set(x,y+.55,z);room.add(m,l);const o={key,x,z,r,m,l};zones.push(o);pulse.push(m);return o}
+async function addItem(key,x,z,zone){const g=await mk(key);g.position.set(x,0,z);const h=new THREE.Mesh(new THREE.SphereGeometry(.5,6,6),new THREE.MeshBasicMaterial({visible:false}));h.position.y=.3;g.add(h);g.userData.key=key;room.add(g);const o={g,key,home:new THREE.Vector3(x,0,z),zone,done:false};items.push(o);return o}
+const HINT={scalpel:'Scalpel → instrument tray (right).',gloves:'Gloves → glove station (left).',mask:'Mask → mask station (left).',lamp:'Surgical lamp → mount behind the table head.',monitor:'Monitor → monitor stand (left, back).',instr:'Instrument table → its spot (right, back).',heart:'Heart → upper chest, near the centre.',lung:'Lungs → top of the chest.',liver:'Liver → upper abdomen, left side of the picture.',stomach:'Stomach → upper abdomen, right.'};
+const FACT={heart:['Heart','The heart beats around 100,000 times a day.','ECG electrodes (electrical activity) · SpO₂ pulse oximeter'],lung:['Lungs','Lungs contain hundreds of millions of tiny air sacs (alveoli).','SpO₂ pulse oximetry · capnography (CO₂)'],liver:['Liver','The liver can regenerate after part of it is lost.','Blood tests and ultrasound imaging (not a wearable sensor)'],stomach:['Stomach','The stomach lining renews itself every few days.','pH probe for reflux monitoring · endoscopy camera']};
+async function startLevel(n){lvl=n;clear();done=0;busy=true;paused=false;tleft=120;$('#intro').classList.remove('on');
+ if(n==1){view(0,.62,8.5);obj('Level 1 · Prepare the room: drag each item onto its glowing spot.');const Z={scalpel:[2.6,.7,'Tray'],gloves:[-2.8,1.4,'Gloves'],mask:[-2.8,-.2,'Mask'],lamp:[0,-2.8,'Lamp mount'],monitor:[-3,-2.3,'Monitor stand'],instr:[3,-2,'Table spot']};total=6;
+  for(const k in Z){const z=addZone(k,Z[k][0],Z[k][1],.55,Z[k][2]);await addItem(k,-2.5+['scalpel','gloves','mask','lamp','monitor','instr'].indexOf(k)*1,3.4,z)}}
+ if(n==2){view(0,.95,5.6,1.2);obj('Level 2 · Place each organ on its glowing silhouette.');const Z={lung:[-.22,-.55],heart:[.22,-.4],liver:[-.2,.15],stomach:[.22,.28]};total=4;
+  for(const k in Z){const z=addZone(k,Z[k][0],Z[k][1],.2,'',1.43);z.l.visible=false;await addItem(k,-3.3,-1.2+['lung','heart','liver','stomach'].indexOf(k)*.8,z)}}
+ if(n==3){view(0,1.3,3.3,1.3);obj('Level 3 · Hold and follow the dotted line with your finger. Stay on the dots.');total=1;setupInc()}
+ if(n==4)startProfile();
+ busy=false;hud();if(auto)autoRun()}
+/* drag & drop */
+const rc=new THREE.Raycaster(),pl=new THREE.Plane(new THREE.Vector3(0,1,0),-1.6),pt=new THREE.Vector3(),ptr=new Map();let drag=null,pd=0,tracing=false;
+const ray=e=>rc.setFromCamera({x:e.clientX/innerWidth*2-1,y:-(e.clientY/innerHeight)*2+1},cam);
+const d2=()=>{const a=[...ptr.values()];return Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y)};
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);ptr.set(e.pointerId,{x:e.clientX,y:e.clientY});if(ptr.size==2){drag=null;tracing=false;pd=d2();return}if(paused||busy||auto)return;ray(e);
+ if(lvl==3){tracing=true;trace(e);return}
+ if(lvl==4){const h=rc.intersectObjects(room.children.filter(o=>o.userData.station),true)[0];if(h){let o=h.object;while(!o.userData.station)o=o.parent;showProfile(o.userData.station)}return}
+ const h=rc.intersectObjects(items.filter(i=>!i.done).map(i=>i.g),true)[0];if(h){drag=items.find(i=>i.g===h.object.parent||i.g.children.includes(h.object)||i.g.getObjectById(h.object.id));if(!drag)drag=items.find(i=>{let o=h.object;while(o){if(o===i.g)return true;o=o.parent}return false});if(drag)beep(520,.05)}});
+cv.addEventListener('pointermove',e=>{const p=ptr.get(e.pointerId);if(!p)return;const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;
+ if(ptr.size==2){const d=d2();goal.d=cl(goal.d*pd/d,2.5,13);pd=d;goal.az-=dx*.005;return}
+ if(drag){ray(e);if(rc.ray.intersectPlane(pl,pt)){drag.g.position.x+=(cl(pt.x,-6,6)-drag.g.position.x)*.6;drag.g.position.z+=(cl(pt.z,-6,6)-drag.g.position.z)*.6;drag.g.position.y+=(1.6-drag.g.position.y)*.3}}
+ else if(tracing)trace(e);else if(lvl!=3&&!paused){goal.az-=dx*.006;goal.el=cl(goal.el+dy*.005,.25,1.4)}});
+const up=e=>{ptr.delete(e.pointerId);tracing=false;if(drag){const d=drag;drag=null;drop(d)}};cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+cv.addEventListener('wheel',e=>{goal.d=cl(goal.d+e.deltaY*.004,2.5,13);e.preventDefault()},{passive:false});
+function tw(o,to,ms=350){return new Promise(r=>{const a=o.position.clone(),t0=performance.now();const f=n=>{const k=Math.min(1,(n-t0)/ms),e=k*k*(3-2*k);o.position.lerpVectors(a,to,e);k<1?requestAnimationFrame(f):r()};requestAnimationFrame(f)})}
+async function drop(it,forceZone){const p=it.g.position,y=lvl==2?1.5:0;
+ const z=zones.find(z=>Math.hypot(z.x-p.x,z.z-p.z)<z.r+.15);
+ if(z&&z.key===it.key){it.done=true;await tw(it.g,new THREE.Vector3(z.x,lvl==2?1.5:0,z.z),200);done++;pts+=100;good();hud();z.m.material.color.set(0xc6ff3d);toast('✔ Correct! +100');
+  if(lvl==2){z.l.visible=false;const f=FACT[it.key];paused=true;await showFact(`<h2>${f[0]}</h2><p>${f[1]}</p><p><span class="tag">SENSOR</span> ${f[2]}</p><p class="note">Educational simulation, not clinical advice.</p>`)}
+  if(done>=total)levelDone()}
+ else{bad();toast(z?'That is another item’s spot. '+HINT[it.key]:'Not there. '+HINT[it.key],3200);if(z===undefined&&lvl)flash(it.zone);await tw(it.g,it.home,300)}}
+const flash=z=>{if(!z)return;z.m.material.color.set(0xc6ff3d);setTimeout(()=>z.m.material.color.set(TQ),1200)};
+function showFact(h){return new Promise(r=>{$('#pbody').innerHTML=h;$('#panel').classList.add('on');$('#pok').textContent='Continue';$('#pok').onclick=()=>{$('#panel').classList.remove('on');paused=false;r()};if(auto)setTimeout(()=>$('#pok').click(),1800)})}
+/* level 3 */
+let path,PL=[],pg=0,warnT=0;
+function setupInc(){const c=new THREE.CatmullRomCurve3([[0,1.44,-.2],[.1,1.44,0],[-.08,1.44,.2],[0,1.44,.42]].map(a=>new THREE.Vector3(...a)));PL=c.getPoints(60);pg=0;
+ const g=new THREE.BufferGeometry().setFromPoints(PL),l=new THREE.Line(g,new THREE.LineDashedMaterial({color:TQ,dashSize:.03,gapSize:.03}));l.computeLineDistances();l.name='inc';room.add(l);
+ const g2=new THREE.BufferGeometry().setFromPoints(PL);g2.setDrawRange(0,1);const p=new THREE.Line(g2,new THREE.LineBasicMaterial({color:0xc6ff3d}));p.name='prog';room.add(p)}
+function trace(e){ray(e);const pp=new THREE.Plane(new THREE.Vector3(0,1,0),-1.44),q=new THREE.Vector3();if(!rc.ray.intersectPlane(pp,q))return;let bi=0,bd=9;PL.forEach((v,i)=>{const d=v.distanceTo(q);if(d<bd){bd=d;bi=i}});
+ if(bd<.1){if(bi<=pg+4&&bi>=pg){pg=bi;room.getObjectByName('prog').geometry.setDrawRange(0,pg+1);done=pg;total=PL.length-1;hud();if(pg>=PL.length-2)incDone()}}
+ else if(bd>.2&&pg>0&&performance.now()-warnT>1500){warnT=performance.now();bad();toast('⚠ Off the line: go back to the dotted path',2000)}}
+async function incDone(){if(busy)return;busy=true;pts+=150;good();hud();toast('Suture completed');await sleep(1200);busy=false;levelDone(true)}
+/* level 4 */
+const PROF={monitor:['Signals / IMU','Research experience · Cajal Institute (CSIC), Mar–Jun 2025',['IMU sensors and signal acquisition systems for human motion monitoring.','Sensor calibration, acquisition and processing procedures.','Python and MATLAB for signal processing and analysis.']],
+robot:['Exoskeleton thesis','Bachelor’s thesis project · UAM / Cajal Institute',['Soft hip exoskeleton prototype to assist gait and sit-to-stand.','IMU sensing, orientation and joint-angle estimation.','ROS2, Raspberry Pi and CAN; evaluated with RMSE, correlation and DTW.']],
+ai:['ML for Healthcare','Academic training · Master’s in progress (2026–present)',['Courses: Machine Learning, Deep Learning, Statistical Signal Processing, Biosignals, Bioimages.','Training: Deep Learning applied to Medical Imaging; Azure AI Essentials.','No deployed AI systems are claimed.']],
+case:['Junior Field Service foundation','Trainee · observation and support · Puerta de Hierro Hospital, Jan–Mar 2025',['Observed and supported preventive and corrective maintenance, equipment verification and troubleshooting.','Familiar with safety procedures and technical documentation.','Not independent repair work.']]};
+const seen=new Set();
+async function startProfile(){scn.background.set(0x072a38);toast('The room becomes my portfolio. Tap each machine.',3500);view(.2,.5,10,1);total=4;done=0;obj('Level 4 · Tap each machine to see a skill.');
+ const P={monitor:[-3.4,-1.2,'Signals / IMU'],robot:[3.4,-1.2,'Exoskeleton thesis'],ai:[0,-3.6,'ML for Healthcare'],case:[-1.6,2.6,'Field Service Jr']};
+ for(const k in P){const g=await mk(k);g.position.set(P[k][0],0,P[k][1]);g.userData.station=k;const h=new THREE.Mesh(new THREE.SphereGeometry(1,6,6),new THREE.MeshBasicMaterial({visible:false}));h.position.y=.8;g.add(h);const l=lab(P[k][2],'#c6ff3d');l.position.y=2.4;g.add(l);room.add(g);items.push({g,key:k})}hud()}
+async function showProfile(k){if(paused)return;paused=true;const d=PROF[k];seen.add(k);done=seen.size;hud();good();
+ await showFact(`<h2>${d[0]}</h2><p><span class="tag">${d[1].split(' · ')[0].toUpperCase()}</span></p><p class="note">${d[1].split(' · ').slice(1).join(' · ')}</p><ul>${d[2].map(x=>`<li>${x}</li>`).join('')}</ul>`);if(seen.size>=4)finish()}
+async function finish(){paused=true;$('#pbody').innerHTML=`<h2>Thanks for visiting!</h2><p><b>Simón Grajal</b> — Biomedical Engineer · MedTech R&amp;D · Instrumentation · Sensors · Signal Processing.</p><p>Score: <b>${pts}</b></p><p><a class="b p" href="mailto:simonvld18@gmail.com">✉ Email</a> <a class="b" href="tel:+34633906501">📞 +34 633 906 501</a> <a class="b" href="https://www.linkedin.com/in/sim%C3%B3n-grajal-quintero" target="_blank" rel="noopener">💼 LinkedIn</a></p>`;$('#pok').textContent='🔁 Play again';$('#pok').onclick=()=>location.reload();$('#panel').classList.add('on')}
+function levelDone(skipBonus){if(lvl==4)return;const bonus=skipBonus?0:Math.max(0,tleft);pts+=bonus;paused=true;hud();good();const n=lvl+1;
+ $('#pbody').innerHTML=`<h2>Level ${lvl} complete</h2><p>${bonus?'Time bonus +'+bonus+'.':''} Score: <b>${pts}</b></p>`;$('#pok').textContent=n==4?'🎓 See my profile':'Next level ▶';$('#pok').onclick=()=>{$('#panel').classList.remove('on');startLevel(n)};$('#panel').classList.add('on');if(auto)setTimeout(()=>$('#pok').click(),1500)}
+/* auto-pilot */
+async function autoRun(){const L=lvl;await sleep(600);if(L!=lvl||!auto)return;
+ if(L==1||L==2){for(const it of items){if(!auto||L!=lvl)return;if(it.done)continue;await tw(it.g,new THREE.Vector3(it.g.position.x,1.6,it.g.position.z),250);await tw(it.g,new THREE.Vector3(it.zone.x,1.6,it.zone.z),450);it.g.position.y=1.6;await drop(it)}}
+ if(L==3){for(let i=0;i<PL.length&&auto&&L==lvl;i+=2){pg=i;room.getObjectByName('prog').geometry.setDrawRange(0,i+1);done=i;total=PL.length-1;hud();await sleep(35)}if(auto&&L==lvl)incDone()}
+ if(L==4){for(const k of Object.keys(PROF)){if(!auto)return;showProfile(k);await sleep(2400);if(auto&&$('#panel').classList.contains('on'))$('#pok').click();await sleep(300)}}}
+$('#bauto').onclick=()=>{auto=!auto;$('#bauto').setAttribute('aria-pressed',auto);$('#bauto').classList.toggle('on',auto);if(auto){toast('Auto-pilot on',1500);if(!lvl)startLevel(1);else autoRun()}};
+$('#play').onclick=()=>startLevel(1);$('#playauto').onclick=()=>{auto=true;$('#bauto').classList.add('on');$('#bauto').setAttribute('aria-pressed',true);startLevel(1)};$('#skip').onclick=()=>{pts=0;startLevel(4)};
+/* timer */
+setInterval(()=>{if(lvl&&lvl<4&&!paused&&!busy){tleft--;hud();if(tleft<=0){paused=true;bad();toast('Time’s up: try the level again',2500);setTimeout(()=>startLevel(lvl),1500)}}},1000);
+/* AR (needs a phone with ARCore / Quick Look and HTTPS) */
+const ld=(u,m)=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=u;if(m)s.type='module';s.onload=ok;s.onerror=no;document.head.appendChild(s)});
+$('#bar2').onclick=async()=>{try{toast('Preparing AR…',4000);if(!THREE.GLTFExporter)await ld('https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js');if(!customElements.get('model-viewer'))await ld('https://cdn.jsdelivr.net/npm/@google/model-viewer@3.5.0/dist/model-viewer.min.js',1);
+ const c=room.clone();c.scale.setScalar(.12);const w=new THREE.Scene();w.add(c);const buf=await new Promise((ok,no)=>new THREE.GLTFExporter().parse(w,ok,{binary:true,onlyVisible:true}));const url=URL.createObjectURL(new Blob([buf],{type:'model/gltf-binary'}));
+ let mv=$('model-viewer');if(!mv){mv=document.createElement('model-viewer');mv.setAttribute('ar','');mv.setAttribute('ar-modes','webxr scene-viewer quick-look');mv.style.cssText='position:fixed;width:1px;height:1px;opacity:0;pointer-events:none';document.body.appendChild(mv)}mv.src=url;await new Promise(r=>mv.addEventListener('load',r,{once:true}));
+ if(mv.canActivateAR)await mv.activateAR();else toast('AR is not supported on this device or browser. Try Chrome on Android or Safari on iPhone.',5000)}catch(e){toast('Could not start AR here. It needs a compatible phone and the page opened directly over HTTPS.',5500)}};
+/* loop */
+function rs(){if(!ren)return;ren.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}addEventListener('resize',rs);rs();
+let last=performance.now(),T=0;function loop(n){requestAnimationFrame(loop);const dt=Math.min(.05,(n-last)/1e3);last=n;T+=dt;camUp(dt);pulse.forEach(m=>{if(m.material.color.getHex()==TQ)m.material.opacity=rm?.9:.55+.4*Math.sin(T*4)});if(drag)drag.g.rotation.y+=dt*2;items.forEach(i=>{if(i.g.userData.station&&!rm)i.g.rotation.y=Math.sin(T*.6)*.25});ren&&ren.render(scn,cam)}
+if(ren){hud();obj('Ready when you are.');loop(performance.now())}
+</script>
+</body>
+</html>
